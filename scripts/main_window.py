@@ -1125,12 +1125,22 @@ class MainWindow(QMainWindow):
             penv.insert(k, v)
         p.setProcessEnvironment(penv)
         p.setProcessChannelMode(QProcess.MergedChannels)
-        p.readyRead.connect(
-            lambda: self.log(bytes(p.readAll()).decode(errors="replace"), end=""))
+        p.readyRead.connect(self._on_proc_output)
         p.finished.connect(lambda code, _status: self._proc_finished(code))
         p.errorOccurred.connect(
             lambda err: self._proc_finished(-1) if err == QProcess.FailedToStart else None)
-        p.start(self.cli, self.cli_mgr.base_args() + args)
+        p.start(self.env._cli_path(Path(self.cli)), self.cli_mgr.base_args() + args)
+
+    def _on_proc_output(self):
+        if self.proc is None:
+            return
+        text = bytes(self.proc.readAll()).decode(errors="replace")
+        self.log(text, end="")
+        if sys.platform == "darwin" and "bad CPU type in executable" in text:
+            self.log(
+                "\nTip: On Apple Silicon Macs, install Rosetta 2 for x86_64 board toolchains:\n"
+                "  softwareupdate --install-rosetta --agree-to-license\n"
+            )
 
     def _proc_finished(self, code):
         if self.proc is None:

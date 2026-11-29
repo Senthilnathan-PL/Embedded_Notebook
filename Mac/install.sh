@@ -17,6 +17,13 @@ if ! command -v python3 >/dev/null 2>&1; then
     exit 1
 fi
 
+# On Apple Silicon Macs, Arduino toolchains (e.g., esp8266 xtensa-lx106-elf-gcc) are x86_64 and need Rosetta 2
+if [[ "$(uname -m)" == "arm64" ]] && ! arch -x86_64 /usr/bin/true >/dev/null 2>&1; then
+    printf 'Apple Silicon detected: installing Rosetta 2 for x86_64 MCU toolchains...\n'
+    softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || \
+        printf 'Note: Run "softwareupdate --install-rosetta --agree-to-license" if x86_64 board toolchains fail to execute.\n'
+fi
+
 if [[ ! -x "$VENV/bin/python" ]]; then
     printf 'Creating the project virtual environment...\n'
     python3 -m venv "$VENV"

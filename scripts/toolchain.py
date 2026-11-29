@@ -42,6 +42,55 @@ ESP8266_URL = "https://arduino.esp8266.com/stable/package_esp8266com_index.json"
 # --------------------------------------------------------------------------
 # Environment / paths
 # --------------------------------------------------------------------------
+def _short_path_win(path) -> str:
+    """Return Windows 8.3 short path when available to avoid MAX_PATH (260) in GCC toolchains."""
+    s = str(path)
+    if sys.platform != "win32" or not s:
+        return s
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        res = ctypes.windll.kernel32.GetShortPathNameW(s, buf, len(buf))
+        if res and res < len(buf):
+            return buf.value
+    except Exception:
+        pass
+    return s
+
+
+def _win_short_root(embedded_root: Path) -> Path:
+    """Return a short alias (8.3 path or NTFS junction) for embedded_root on Windows."""
+    if sys.platform != "win32":
+        return embedded_root
+    short = _short_path_win(embedded_root)
+    if len(short) <= 35:
+        return Path(short)
+    import hashlib
+    import tempfile
+    tag = hashlib.sha1(str(embedded_root).encode("utf-8")).hexdigest()[:6]
+    candidates = [
+        Path(f"C:/eb_{tag}"),
+        Path(tempfile.gettempdir()) / f"eb_{tag}",
+    ]
+    for link in candidates:
+        try:
+            if link.exists():
+                if link.resolve() == embedded_root.resolve():
+                    return Path(_short_path_win(link))
+                continue
+            embedded_root.mkdir(parents=True, exist_ok=True)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            r = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(embedded_root)],
+                capture_output=True, text=True, timeout=5,
+            )
+            if r.returncode == 0 and link.exists():
+                return Path(_short_path_win(link))
+        except Exception:
+            continue
+    return Path(short)
+
+
 class EnvironmentManager:
     """Single source of truth for every path Embedded Notebook manages."""
 
@@ -85,10 +134,20 @@ class EnvironmentManager:
     def is_initialized(self):
         return self.ENV_JSON.is_file() and self.ARDUINO_CLI_PATH.is_file()
 
+    def _cli_path(self, path: Path) -> str:
+        """Map a path inside EMBEDDED_ROOT through a short Windows root when needed."""
+        if sys.platform != "win32":
+            return str(path)
+        try:
+            rel = path.relative_to(self.EMBEDDED_ROOT)
+            return str(_win_short_root(self.EMBEDDED_ROOT) / rel)
+        except ValueError:
+            return _short_path_win(path)
+
     def write_cli_config(self, additional_urls=()):
         """arduino-cli.yaml pinning every directory inside the environment."""
         def q(p):
-            return json.dumps(str(p))       # JSON string == valid YAML double-quoted string
+            return json.dumps(self._cli_path(p))       # JSON string == valid YAML double-quoted string
         lines = [
             "directories:",
             f"  data: {q(self.ARDUINO_DATA)}",
@@ -97,7 +156,7 @@ class EnvironmentManager:
             "board_manager:",
             "  additional_urls:",
         ]
-        lines += [f"    - {q(u)}" for u in additional_urls] or ["    []"]
+        lines += [f"    - {json.dumps(str(u))}" for u in additional_urls] or ["    []"]
         lines += ["build_cache:", f"  path: {q(self.ARDUINO_CACHE)}",
                   "updater:", "  enable_notification: false",
                   "metrics:", "  enabled: false", ""]
@@ -229,10 +288,10 @@ class ArduinoCLIManager:
 
     def base_args(self):
         """Global flags forcing the local config, so a global one is never consulted."""
-        return ["--config-file", str(self.env.ARDUINO_CONFIG)]
+        return ["--config-file", self.env._cli_path(self.env.ARDUINO_CONFIG)]
 
     def command(self, args):
-        return [str(self.path()), *self.base_args(), *args]
+        return [self.env._cli_path(self.path()), *self.base_args(), *args]
 
     def process_env(self):
         e = dict(os.environ)
@@ -240,10 +299,10 @@ class ArduinoCLIManager:
         for k in list(e):
             if k.startswith("ARDUINO_"):
                 del e[k]
-        e["ARDUINO_DIRECTORIES_DATA"] = str(self.env.ARDUINO_DATA)
-        e["ARDUINO_DIRECTORIES_DOWNLOADS"] = str(self.env.DOWNLOAD_DIR)
-        e["ARDUINO_DIRECTORIES_USER"] = str(self.env.ARDUINO_LIBRARIES.parent)
-        e["ARDUINO_BUILD_CACHE_PATH"] = str(self.env.ARDUINO_CACHE)
+        e["ARDUINO_DIRECTORIES_DATA"] = self.env._cli_path(self.env.ARDUINO_DATA)
+        e["ARDUINO_DIRECTORIES_DOWNLOADS"] = self.env._cli_path(self.env.DOWNLOAD_DIR)
+        e["ARDUINO_DIRECTORIES_USER"] = self.env._cli_path(self.env.ARDUINO_LIBRARIES.parent)
+        e["ARDUINO_BUILD_CACHE_PATH"] = self.env._cli_path(self.env.ARDUINO_CACHE)
         return e
 
     def run(self, args, timeout=600):
@@ -713,12 +772,35 @@ class PlatformManager:
 
     # ---- compile helpers
     def compile_args(self, board_name, sketch_dir, port=None):
+        if sys.platform == "darwin":
+            self._fix_macos_python3_tools()
         b = self.registry.board(board_name)
         args = ["compile", "--fqbn", b.fqbn,
-                "--build-path", str(self.env.ARDUINO_BUILD / "out")]
+                "--build-path", self.env._cli_path(self.env.ARDUINO_BUILD / "out")]
         if port:
             args += ["--upload", "-p", port]
-        return [*args, str(sketch_dir)]
+        return [*args, self.env._cli_path(Path(sketch_dir))]
+
+    def _fix_macos_python3_tools(self):
+        """Replace x86_64-only bundled python3 tools with a wrapper to sys.executable on Apple Silicon."""
+        if _platform.machine().lower() != "arm64":
+            return
+        pkgs = self.env.ARDUINO_DATA / "packages"
+        if not pkgs.is_dir():
+            return
+        for py in pkgs.glob("*/tools/python3/*/python3"):
+            try:
+                if not py.is_file() or py.is_symlink():
+                    continue
+                with open(py, "rb") as f:
+                    header = f.read(4)
+                # Mach-O binary (not already our #!/bin/sh wrapper)
+                if header.startswith(b"#!"):
+                    continue
+                py.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+                py.chmod(0o755)
+            except OSError:
+                pass
 
     def sketch_dir(self):
         return self.env.ARDUINO_BUILD / "sketches" / "notebook_cell"
