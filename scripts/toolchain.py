@@ -330,6 +330,8 @@ class ArduinoCLIManager:
             osname, ext = "Windows", "zip"
         elif system.startswith("linux"):
             osname, ext = "Linux", "tar.gz"
+        elif system == "darwin":
+            osname, ext = "macOS", "tar.gz"
         else:
             raise ToolchainError(f"Unsupported operating system: {system}")
         return (f"https://github.com/arduino/arduino-cli/releases/download/v{version}/"

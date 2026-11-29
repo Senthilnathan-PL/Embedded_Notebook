@@ -170,7 +170,8 @@ check("sketch dir inside build dir", str(pm.sketch_dir()).startswith(str(env.ARD
 # download URL / archive handling
 check("url linux", et.ArduinoCLIManager.download_url(system="linux", machine="x86_64").endswith("Linux_64bit.tar.gz"))
 check("url windows", et.ArduinoCLIManager.download_url(system="win32", machine="AMD64").endswith("Windows_64bit.zip"))
-try: et.ArduinoCLIManager.download_url(system="darwin", machine="x86_64"); check("unsupported OS", False)
+check("url macos", et.ArduinoCLIManager.download_url(system="darwin", machine="arm64").endswith("macOS_ARM64.tar.gz"))
+try: et.ArduinoCLIManager.download_url(system="freebsd", machine="x86_64"); check("unsupported OS", False)
 except et.ToolchainError: check("unsupported OS", True)
 
 import tarfile, io

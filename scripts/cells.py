@@ -528,14 +528,17 @@ class MarkdownCell(CellBase):
         self._fit()
 
     def _fit(self):
+        doc = self.view.document()
+        doc.setTextWidth(max(self.view.viewport().width(), 200))
         if self.preview:
-            doc = self.view.document()
-            doc.setTextWidth(max(self.view.viewport().width(), 200))
             self.view.setFixedHeight(max(int(doc.size().height()) + 14, 40))
         else:
-            lines = self.view.document().blockCount()
             line_height = self.view.fontMetrics().lineSpacing()
-            self.view.setFixedHeight(max(140, line_height * (lines + 2) + 20))
+            doc_h = int(doc.size().height())
+            lines_h = line_height * (self.view.document().blockCount() + 2)
+            self.view.setFixedHeight(max(140, max(doc_h, lines_h) + 20))
+        self.view.updateGeometry()
+        self.updateGeometry()
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

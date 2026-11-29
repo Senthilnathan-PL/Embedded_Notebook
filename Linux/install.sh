@@ -38,10 +38,16 @@ desktop_quote() {
 }
 
 PYTHON_EXEC="$(desktop_quote "$VENV/bin/python")"
-if [[ -f "$PROJECT_ROOT/embedded_notebook2.py" ]]; then
+if [[ -f "$PROJECT_ROOT/Linux/run.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/Linux/run.sh"
+    APP_EXEC="$(desktop_quote "$PROJECT_ROOT/Linux/run.sh")"
+    DESKTOP_EXEC="$APP_EXEC"
+elif [[ -f "$PROJECT_ROOT/embedded_notebook2.py" ]]; then
     APP_EXEC="$(desktop_quote "$PROJECT_ROOT/embedded_notebook2.py")"
+    DESKTOP_EXEC="$PYTHON_EXEC $APP_EXEC"
 else
     APP_EXEC="$(desktop_quote "$PROJECT_ROOT/scripts/main.py")"
+    DESKTOP_EXEC="$PYTHON_EXEC $APP_EXEC"
 fi
 
 ICON_PATH="$PROJECT_ROOT/embeddednotebook.png"
@@ -55,10 +61,10 @@ Version=1.0
 Type=Application
 Name=Embedded Notebook
 Comment=Arduino-style notebook for programming microcontrollers
-Exec=$PYTHON_EXEC $APP_EXEC
+Exec=$DESKTOP_EXEC
 Path=$PROJECT_ROOT
 Icon=$ICON_PATH
-Terminal=false
+Terminal=true
 Categories=Development;Electronics;
 StartupNotify=true
 EOF

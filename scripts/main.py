@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
+from scripts.console_logger import setup_console_logger
 from scripts.main_window import MainWindow
 
 
@@ -27,12 +28,10 @@ def _get_app_icon() -> QIcon | None:
 
 
 def main():
-    print("=" * 60, flush=True)
-    print("  Embedded Notebook - Console Logger", flush=True)
-    print("  Live log stream active. Close this window or app to exit.", flush=True)
-    print("=" * 60, flush=True)
+    session = setup_console_logger(argv=sys.argv[1:])
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    app.aboutToQuit.connect(session.close)
     icon = _get_app_icon()
     if icon:
         app.setWindowIcon(icon)
@@ -42,7 +41,10 @@ def main():
     win.show()
     if len(sys.argv) > 1:
         win.load_path(sys.argv[1])
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        session.close()
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 """
 CodeEditor, LineNumberArea, CppHighlighter, and AutoEditor widgets.
 """
+import math
 import re
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QRect, QSize, QTimer, Qt
 from PySide6.QtGui import (
     QColor, QFont, QPainter, QPen, QSyntaxHighlighter,
     QTextCharFormat, QTextCursor,
@@ -512,18 +513,61 @@ class AutoEditor(CodeEditor):
     """Editor that grows with its content so the notebook scrolls, not the cell."""
 
     def __init__(self, text, mono, min_lines=4):
-        super().__init__(text, mono)
         self.min_lines = min_lines
+        super().__init__(text, mono)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setTabStopDistance(2 * self.fontMetrics().horizontalAdvance(" "))
-        self.textChanged.connect(self._fit)
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.setInterval(0)
+        self._fit_timer.timeout.connect(self._fit)
+        self.textChanged.connect(self._schedule_fit)
+        self.blockCountChanged.connect(self._schedule_fit)
         self._fit()
 
+    def _schedule_fit(self, *_):
+        self._fit()
+        if hasattr(self, "_fit_timer") and not self._fit_timer.isActive():
+            self._fit_timer.start()
+
     def _fit(self):
-        lines = max(self.document().blockCount(), self.min_lines)
-        h = (lines * self.fontMetrics().lineSpacing() + 2 * self.frameWidth()
-             + int(self.document().documentMargin() * 2) + 20)
-        self.setFixedHeight(h)
+        doc = self.document()
+        content_h = 0.0
+        block = doc.firstBlock()
+        while block.isValid():
+            content_h += self.blockBoundingRect(block).height()
+            block = block.next()
+
+        line_h = max(self.fontMetrics().lineSpacing(), 1)
+        min_h = self.min_lines * line_h
+        if content_h <= 0:
+            content_h = max(doc.blockCount(), self.min_lines) * line_h
+        else:
+            content_h = max(content_h, min_h)
+
+        hbar = self.horizontalScrollBar()
+        hbar_h = hbar.sizeHint().height() if hbar.isVisible() or hbar.maximum() > 0 else 0
+
+        h = (int(math.ceil(content_h)) + 2 * self.frameWidth()
+             + int(doc.documentMargin() * 2) + hbar_h + 12)
+        if self.height() != h:
+            self.setFixedHeight(h)
+            self.updateGeometry()
+            if self.parentWidget() is not None:
+                self.parentWidget().updateGeometry()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.FontChange:
+            self.setTabStopDistance(2 * self.fontMetrics().horizontalAdvance(" "))
+            self._schedule_fit()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if (hasattr(self, "_fit_timer")
+                and e.size().width() != e.oldSize().width()
+                and not self._fit_timer.isActive()):
+            self._fit_timer.start()
 
     def wheelEvent(self, e):
         e.ignore()

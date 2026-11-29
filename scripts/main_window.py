@@ -6,16 +6,17 @@ import os
 import shutil
 import sys
 import time
+import webbrowser
 from pathlib import Path
 
 import serial
 from serial.tools import list_ports
 
 from PySide6.QtCore import (
-    QProcessEnvironment, QProcess, QSettings, QSize, QTimer, Qt,
+    QProcessEnvironment, QProcess, QSettings, QSize, QTimer, Qt, QUrl,
 )
 from PySide6.QtGui import (
-    QAction, QFont, QKeySequence, QActionGroup, QTextCursor,
+    QAction, QDesktopServices, QFont, QKeySequence, QActionGroup, QTextCursor,
 )
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 import scripts.toolchain as tc
+from scripts.console_logger import log_event
 from scripts.cells import Notebook, CodeCell, MarkdownCell
 from scripts.sketch_builder import build_sketch
 from scripts.notebook_format import (
@@ -75,7 +77,11 @@ class MainWindow(QMainWindow):
         self.serial = None
         self._known_ports = []
 
-        self.mono = QFont("Consolas" if sys.platform == "win32" else "Monospace", 11)
+        mono_family = (
+            "Consolas" if sys.platform == "win32"
+            else ("Menlo" if sys.platform == "darwin" else "Monospace")
+        )
+        self.mono = QFont(mono_family, 11)
         self.mono.setStyleHint(QFont.Monospace)
         self.editor_font_size = self.mono.pointSize()
 
@@ -101,7 +107,6 @@ class MainWindow(QMainWindow):
         self.visualize_btn.setFixedSize(34, 34)
         self.visualize_btn.setToolTip("Visualize Concept (Ctrl+Shift+V)")
         self.visualize_btn.clicked.connect(self.open_visualize_dialog)
-        self.visualize_process = None
 
         self.monitor_btn = QToolButton()
         self.monitor_btn.setObjectName("flat")
@@ -311,6 +316,11 @@ class MainWindow(QMainWindow):
         self.timer.start(3000)
 
         self._check_default_platforms()
+        log_event(
+            "USAGE",
+            f"Application opened (board={self.board_combo.currentText() or 'none'}, "
+            f"port={self.port_combo.currentData() or 'none'})",
+        )
 
     # ------------------------------------------------------------- theme
     def apply_inline_styles(self):
@@ -353,9 +363,7 @@ class MainWindow(QMainWindow):
         for cell in self.notebook.cells:
             if isinstance(cell, CodeCell):
                 cell.editor.setFont(font)
-                cell.editor.setTabStopDistance(2 * cell.editor.fontMetrics().horizontalAdvance(" "))
                 cell.editor._update_gutter_width()
-                cell.editor._fit()
                 cell.editor._update_bracket_highlights()
             elif isinstance(cell, MarkdownCell):
                 cell.view.setFont(font)
@@ -884,6 +892,7 @@ class MainWindow(QMainWindow):
         if text:
             settings = QSettings("EmbeddedNotebook", "EmbeddedNotebook")
             settings.setValue("selected_board", text)
+            log_event("USAGE", f"Board selected: {text}")
         self.update_target_status()
         if hasattr(self, "populate_examples_menu"):
             self.populate_examples_menu()
@@ -1164,6 +1173,8 @@ class MainWindow(QMainWindow):
         if source is None:
             return
         d = self.write_sketch(source)
+        cell_num = self.notebook.code_cells().index(cell) + 1
+        log_event("EXEC", f"Verify cell {cell_num} (board={self.board_combo.currentText()})")
         self.run_sequence([self.platforms.compile_args(self.board_combo.currentText(), d)],
                           busy_text="Compiling...")
 
@@ -1181,6 +1192,8 @@ class MainWindow(QMainWindow):
         if source is None:
             return
         d = self.write_sketch(source)
+        cell_num = self.notebook.code_cells().index(cell) + 1
+        log_event("EXEC", f"Upload cell {cell_num} (board={self.board_combo.currentText()}, port={port})")
 
         # The serial port can only be open in one place: release it for the flash.
         resume = self.serial is not None
@@ -1217,11 +1230,13 @@ class MainWindow(QMainWindow):
         self.serial = w
         w.start()
         self.ser_btn.setText("Disconnect")
+        log_event("USAGE", f"Serial connected: {port} @ {self.baud_combo.currentText()} baud")
 
     def disconnect_serial(self):
         if self.serial:
             self.serial.stop()
             self.serial = None
+            log_event("USAGE", "Serial disconnected")
         self.ser_btn.setText("Connect")
 
     def on_serial_line(self, text):
@@ -1241,49 +1256,44 @@ class MainWindow(QMainWindow):
             self.ser_input.clear()
 
     def open_visualize_dialog(self):
-        """Open a file dialog to pick a visualizer Python script, then run it."""
+        """Open a file dialog to pick an HTML visualization file, then open it in the browser."""
         default_dir = self.env.APP_ROOT / "Visualize"
         if not default_dir.is_dir():
             default_dir = self.env.APP_ROOT
 
         path_str, _ = QFileDialog.getOpenFileName(
             self,
-            "Select Visualization Script",
+            "Select Visualization HTML File",
             str(default_dir),
-            "Python Scripts (*.py);;All Files (*)"
+            "HTML Files (*.html *.htm);;All Files (*)"
         )
         if not path_str:
             return
 
-        script_path = Path(path_str)
-        if not script_path.is_file():
-            QMessageBox.warning(self, "Invalid File", f"Selected file does not exist:\n{script_path}")
+        html_path = Path(path_str)
+        if not html_path.is_file():
+            QMessageBox.warning(self, "Invalid File", f"Selected file does not exist:\n{html_path}")
             return
 
-        # Stop any previously running visualization process
-        if getattr(self, "visualize_process", None) is not None:
-            if self.visualize_process.state() != QProcess.NotRunning:
-                self.visualize_process.kill()
-                self.visualize_process.waitForFinished(1000)
+        resolved = html_path.resolve()
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(resolved)))
+        if not opened:
+            opened = webbrowser.open(resolved.as_uri())
 
-        # Launch the visualization script
-        self.visualize_process = QProcess(self)
-        self.visualize_process.setWorkingDirectory(str(script_path.parent))
-
-        # Prefer current Python interpreter (.venv or sys.executable)
-        py_bin = sys.executable
-
-        self.visualize_process.start(py_bin, [str(script_path)])
-        self.log(f"Started visualization script: {script_path.name}")
+        if opened:
+            self.log(f"Opened visualization: {html_path.name}")
+            log_event("USAGE", f"Opened visualization: {html_path.name}")
+        else:
+            QMessageBox.warning(
+                self,
+                "Open Failed",
+                f"Could not open visualization in browser:\n{resolved}",
+            )
 
     def closeEvent(self, event):
         if not self.maybe_save():
             event.ignore()
             return
-        if getattr(self, "visualize_process", None) is not None:
-            if self.visualize_process.state() != QProcess.NotRunning:
-                self.visualize_process.kill()
-                self.visualize_process.waitForFinished(1000)
         for dialog in (self.boards_manager_dialog, self.library_manager_dialog):
             worker = dialog.worker if dialog is not None else None
             if worker is not None and worker.isRunning():
@@ -1297,5 +1307,6 @@ class MainWindow(QMainWindow):
             self.install_worker.wait(5000)
         # Only the generated sketch is disposable; cores, libraries and downloads are kept.
         shutil.rmtree(self.platforms.sketch_dir(), ignore_errors=True)
+        log_event("USAGE", "Application closed")
         super().closeEvent(event)
 
