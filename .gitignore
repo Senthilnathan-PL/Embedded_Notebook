@@ -1,6 +1,6 @@
 .venv/
 .embedded/
 __pycache__/
-Example Notebooks/
+Example Notebooks/gulugulu/
 *.mkv
 *.zip
