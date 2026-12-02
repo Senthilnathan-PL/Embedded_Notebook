@@ -1,5 +1,5 @@
 """
-Notebook file I/O for .icpnb and .ipynb (Jupyter nbformat 4).
+Notebook file I/O for .ipynb (Jupyter nbformat 4).
 """
 import copy
 import json
@@ -7,8 +7,8 @@ import re
 import uuid
 from pathlib import Path
 
-NB_EXT = ".icpnb"
-NB_EXTS = (".icpnb", ".ipynb")
+NB_EXT = ".ipynb"
+NB_EXTS = (".ipynb",)
 NB_KEY = "embedded_notebook"
 NB_MINOR = 5
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -23,7 +23,7 @@ def new_notebook_metadata():
 
 
 def ensure_notebook_suffix(path):
-    """Save As rule: keep .icpnb/.ipynb if the user typed one, otherwise append .icpnb."""
+    """Save As rule: keep .ipynb if the user typed it, otherwise append .ipynb."""
     path = Path(path)
     return path if path.suffix.lower() in NB_EXTS else path.with_name(path.name + NB_EXT)
 

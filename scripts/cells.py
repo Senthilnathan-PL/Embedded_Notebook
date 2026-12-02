@@ -9,10 +9,11 @@ import re
 import uuid
 
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QSize, QTimer, Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QImage, QTextCursor, QTextDocument
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QTextCursor, QTextDocument
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QScrollArea, QTextEdit, QToolButton, QVBoxLayout, QWidget,
+    QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
+    QPushButton, QScrollArea, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
+    QWidget,
 )
 
 from scripts.common import qt_pos_fn
@@ -238,7 +239,9 @@ class MarkdownCell(CellBase):
         self.video_players = []
         self.gif_players = []
 
-        self.view = QTextEdit()
+        self.view = QTextBrowser()
+        self.view.setOpenLinks(False)
+        self.view.anchorClicked.connect(self._on_anchor_clicked)
         self.doc = MarkdownDocument(lambda: self, parent=self.view)
         self.view.setDocument(self.doc)
         self.view.setFont(mono)
@@ -255,10 +258,6 @@ class MarkdownCell(CellBase):
         head.addWidget(self.md_label)
         head.addStretch()
         if kind == "markdown":
-            self.attach_btn = QPushButton("Attach Media")
-            self.attach_btn.setToolTip("Attach an image or video to this markdown cell")
-            self.attach_btn.clicked.connect(self.prompt_attach_media)
-            head.addWidget(self.attach_btn)
             head.addWidget(self.toggle_btn)
         for b in self._move_buttons():
             head.addWidget(b)
@@ -305,21 +304,14 @@ class MarkdownCell(CellBase):
         self.preview = not self.preview
         self._render()
 
-    def prompt_attach_media(self):
-        """Open file dialog to attach images or videos."""
-        paths, _ = QFileDialog.getOpenFileNames(
-            self,
-            "Attach Image or Video",
-            str(self.notebook_dir) if self.notebook_dir else "",
-            "Supported Media (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.svg *.ico *.mp4 *.webm *.mkv *.avi *.mov);;"
-            "Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp *.svg *.ico);;"
-            "Videos (*.mp4 *.webm *.mkv *.avi *.mov);;"
-            "All Files (*)",
-        )
-        if not paths:
+    def _on_anchor_clicked(self, url: QUrl):
+        if not self.preview:
             return
-        for p in paths:
-            self.attach_file(p)
+        target = url
+        if url.isRelative() and self.notebook_dir:
+            local = (Path(self.notebook_dir) / url.toString()).resolve()
+            target = QUrl.fromLocalFile(str(local))
+        QDesktopServices.openUrl(target)
 
     def attach_file(self, filepath: str | Path):
         """Encode file into cell's attachments dictionary and insert markdown tag."""
@@ -461,7 +453,7 @@ class MarkdownCell(CellBase):
                 doc = self.view.document()
                 if hasattr(doc, "clear_cache"):
                     doc.clear_cache()
-                self.view.setMarkdown(self.text)
+                doc.setMarkdown(self.text, QTextDocument.MarkdownDialectGitHub)
 
                 # Explicitly register attachment image resources
                 atts = self.extra.get("attachments", {})

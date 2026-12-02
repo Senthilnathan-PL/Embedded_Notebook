@@ -31,7 +31,7 @@ from scripts.cells import Notebook, CodeCell, MarkdownCell
 from scripts.sketch_builder import build_sketch
 from scripts.notebook_format import (
     parse_notebook, serialize_notebook, ensure_notebook_suffix,
-    new_notebook_metadata, NotebookFormatError, NB_EXT, NB_KEY, NB_MINOR,
+    new_notebook_metadata, NotebookFormatError, NB_EXT, NB_EXTS, NB_KEY, NB_MINOR,
 )
 from scripts.serial_worker import SerialWorker
 from scripts.dialogs import (
@@ -69,6 +69,8 @@ class MainWindow(QMainWindow):
         self.workdir = self.platforms.sketch_dir().parent
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.install_worker = None
+        self.cli_worker = None
+        self._child_windows = []
         self.boards_manager_dialog = None
         self.library_manager_dialog = None
         self.proc = None
@@ -177,6 +179,7 @@ class MainWindow(QMainWindow):
         self.verify_act = self.add_action(m_sketch, "&Verify / Compile", self.verify_current, "Ctrl+R")
         self.upload_act = self.add_action(m_sketch, "&Upload", self.upload_current, "Ctrl+U")
         self.add_action(m_sketch, "Show &Generated Code", self.show_current, "Ctrl+Shift+G")
+        self.add_action(m_sketch, "Save Generated &Sketch (.ino)...", self.save_generated_ino)
         m_sketch.addSeparator()
         self.add_action(m_sketch, "Add &Code Cell", lambda: self.notebook.add_code())
         self.add_action(m_sketch, "Add &Markdown Cell", lambda: self.notebook.add_markdown())
@@ -184,6 +187,9 @@ class MainWindow(QMainWindow):
         self.add_action(m_tools, "&Boards Manager...", self.open_boards_manager)
         self.add_action(m_tools, "&Library Manager...", self.open_library_manager)
         self.add_action(m_tools, "&Refresh Ports", self.refresh_ports)
+        m_tools.addSeparator()
+        self.add_action(m_tools, "Reinstall Arduino CLI", self.reinstall_arduino_cli)
+        self.add_action(m_tools, "Uninstall Arduino CLI", self.uninstall_arduino_cli)
         m_tools.addSeparator()
         self.add_action(m_tools, "&Visualize Concept...", self.open_visualize_dialog, "Ctrl+Shift+V")
         self.add_action(m_tools, "&Serial Monitor", self.show_serial_tab, "Ctrl+Shift+M")
@@ -430,7 +436,6 @@ class MainWindow(QMainWindow):
         start = str(self.path.parent if self.path else Path.home())
         name, _ = QFileDialog.getOpenFileName(
             self, "Open Notebook", start,
-            "Notebooks (*.icpnb *.ipynb);;Embedded Notebook (*.icpnb);;"
             "Jupyter Notebook (*.ipynb);;All files (*)")
         return Path(name) if name else None
 
@@ -438,8 +443,8 @@ class MainWindow(QMainWindow):
         dlg = QFileDialog(self, "Save Notebook As", str(suggested))
         dlg.setAcceptMode(QFileDialog.AcceptSave)
         dlg.setFileMode(QFileDialog.AnyFile)
-        dlg.setNameFilters(["Embedded Notebook (*.icpnb)", "All files (*)"])
-        dlg.setDefaultSuffix("icpnb")
+        dlg.setNameFilters(["Jupyter Notebook (*.ipynb)", "All files (*)"])
+        dlg.setDefaultSuffix("ipynb")
         dlg.selectFile(str(suggested))
         if dlg.exec() != QDialog.Accepted or not dlg.selectedFiles():
             return None
@@ -451,15 +456,93 @@ class MainWindow(QMainWindow):
             return None
         return path
 
+    def _is_initial_empty(self):
+        return (
+            len(self.notebook.cells) == 1
+            and isinstance(self.notebook.cells[0], CodeCell)
+            and not self.notebook.cells[0].editor.toPlainText().strip()
+            and not self.notebook.cells[0].title_edit.text().strip()
+            and not self.dirty
+            and self.path is None
+        )
+
+    def _has_active_document(self):
+        return bool(self.dirty or self.path is not None)
+
+    def _ask_open_target(self, name):
+        box = QMessageBox(self)
+        box.setWindowTitle("Open File")
+        box.setText(f"You already have a notebook open or edited.\nHow would you like to open '{name}'?")
+        attach_btn = box.addButton("Attach to Current Window", QMessageBox.AcceptRole)
+        new_win_btn = box.addButton("Open in New Window", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is attach_btn:
+            return "attach"
+        if clicked is new_win_btn:
+            return "new_window"
+        return "cancel"
+
+    def _open_in_new_window(self, path, is_example=False):
+        child = MainWindow(app_root=self.env.APP_ROOT, prompt_setup=False, theme_mode=self.theme_mode)
+        icon = self.windowIcon()
+        if not icon.isNull():
+            child.setWindowIcon(icon)
+        child.show()
+        self._child_windows.append(child)
+        child.destroyed.connect(lambda _=None, c=child: self._child_windows.remove(c)
+                                if c in self._child_windows else None)
+        if is_example:
+            child.open_sketch_path(path)
+        else:
+            child.load_path(path)
+        return child
+
+    def append_notebook_cells(self, path):
+        path = Path(path)
+        try:
+            text = path.read_bytes().decode("utf-8-sig")
+            cells, _meta, _minor = parse_notebook(text)
+        except Exception as e:
+            QMessageBox.critical(self, "Cannot open notebook", f"Could not read {path}:\n\n{e}")
+            return False
+        for c in cells:
+            if c.get("type", "code") == "code":
+                self.notebook.add_code(
+                    title=c.get("title", ""),
+                    deps=c.get("deps", ""),
+                    code=c.get("source", ""),
+                    extra=c.get("extra"),
+                )
+            else:
+                self.notebook.add_markdown(
+                    text=c.get("source", ""),
+                    kind=c.get("kind", "markdown"),
+                    extra=c.get("extra"),
+                )
+        self.set_dirty(True)
+        self.update_title()
+        if self.find_bar.isVisible():
+            self.find_bar.refresh()
+        self.log(f"Attached {len(cells)} cells from {path.name}")
+        return True
+
     def open_file(self):
-        if not self.maybe_save():
-            return
         path = self.pick_open_path()
-        if path is not None:
-            self.load_path(path)
+        if path is None:
+            return
+        if self._has_active_document():
+            choice = self._ask_open_target(path.name)
+            if choice == "attach":
+                self.append_notebook_cells(path)
+            elif choice == "new_window":
+                self._open_in_new_window(path)
+            return
+        self.load_path(path)
 
     def load_path(self, path):
-        """Read a .icpnb / .ipynb file. On any problem the current document is left untouched."""
+        """Read a .ipynb file. On any problem the current document is left untouched."""
         path = Path(path)
         try:
             text = path.read_bytes().decode("utf-8-sig")
@@ -487,7 +570,7 @@ class MainWindow(QMainWindow):
         if board in BOARDS:
             self.board_combo.setCurrentText(board)
         self.path = path
-        self.save_ok = path.suffix.lower() == NB_EXT     # never overwrite an imported .ipynb
+        self.save_ok = True
         self.set_dirty(False)
         self.update_title()
         if self.find_bar.isVisible():
@@ -553,16 +636,17 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Cannot open example", f"Could not find example file in {path}")
             return False
 
-        is_initial_empty = (
-            len(self.notebook.cells) == 1
-            and isinstance(self.notebook.cells[0], CodeCell)
-            and not self.notebook.cells[0].editor.toPlainText().strip()
-            and not self.notebook.cells[0].title_edit.text().strip()
-            and not self.dirty
-            and self.path is None
-        )
+        is_initial_empty = self._is_initial_empty()
 
-        if path.suffix.lower() in (NB_EXT, ".ipynb"):
+        if not is_initial_empty and self._has_active_document():
+            choice = self._ask_open_target(path.name)
+            if choice == "new_window":
+                self._open_in_new_window(path, is_example=True)
+                return True
+            if choice != "attach":
+                return False
+
+        if path.suffix.lower() in NB_EXTS:
             if is_initial_empty:
                 return self.load_path(path)
             try:
@@ -1013,6 +1097,7 @@ class MainWindow(QMainWindow):
             return
         if self.library_manager_dialog is None:
             self.library_manager_dialog = LibraryManagerDialog(self, self.platforms)
+            self.library_manager_dialog.task_panel.log_line.connect(self.log)
         self._show_manager_window(self.library_manager_dialog)
 
     @staticmethod
@@ -1040,9 +1125,61 @@ class MainWindow(QMainWindow):
                 self.log(f"Failed to install Arduino CLI: {e}")
                 return
         self.boards_manager_dialog = BoardsManagerDialog(self, self.platforms)
+        self.boards_manager_dialog.task_panel.log_line.connect(self.log)
         self.boards_manager_dialog.finished.connect(
             lambda _result: (self.refresh_boards(), self.update_target_status()))
         self._show_manager_window(self.boards_manager_dialog)
+
+    def uninstall_arduino_cli(self):
+        if self.proc is not None:
+            QMessageBox.information(self, "Busy", "Wait for the current build/upload to finish first.")
+            return
+        cli_path = self.cli_mgr.path()
+        if not cli_path.exists() and not self.env.CLI_DIR.exists():
+            QMessageBox.information(self, "Arduino CLI", "Local Arduino CLI is not installed.")
+            return
+        if QMessageBox.question(
+            self,
+            "Uninstall Arduino CLI",
+            f"Remove local Arduino CLI from:\n{self.env.CLI_DIR}?\n\n"
+            "Installed board cores and libraries will be kept.",
+        ) != QMessageBox.Yes:
+            return
+        shutil.rmtree(self.env.CLI_DIR, ignore_errors=True)
+        self.refresh_cli()
+        self.log("Uninstalled local Arduino CLI.")
+        log_event("USAGE", "Uninstalled local Arduino CLI")
+
+    def reinstall_arduino_cli(self):
+        if self.proc is not None:
+            QMessageBox.information(self, "Busy", "Wait for the current build/upload to finish first.")
+            return
+        if self.cli_worker is not None and self.cli_worker.isRunning():
+            return
+        self.show_bottom_panel(0)
+        shutil.rmtree(self.env.CLI_DIR, ignore_errors=True)
+        self.refresh_cli()
+        self.log("Reinstalling local Arduino CLI...")
+        log_event("USAGE", "Reinstalling local Arduino CLI")
+        self.set_busy(True, "Reinstalling Arduino CLI...")
+
+        def _task(say, cancelled):
+            self.cli_mgr.install(progress=say, cancelled=cancelled)
+
+        self.cli_worker = InstallWorker(_task)
+        self.cli_worker.progress.connect(self.log)
+        self.cli_worker.finished_ok.connect(self._on_cli_reinstalled)
+        self.cli_worker.start()
+
+    def _on_cli_reinstalled(self, ok, err):
+        self.set_busy(False, "Ready" if ok else "Arduino CLI reinstall failed")
+        self.refresh_cli()
+        self.refresh_boards()
+        self.update_target_status()
+        if ok:
+            self.log("Arduino CLI reinstalled successfully.")
+        else:
+            self.log(f"Arduino CLI reinstall failed: {err}")
 
     def ensure_ready(self, action):
         """True if the selected board's platform is installed; else explain + offer the manager."""
@@ -1172,6 +1309,35 @@ class MainWindow(QMainWindow):
         if source is not None:
             n = self.notebook.code_cells().index(cell) + 1
             SourceDialog(self, f"Generated sketch for cell {n}", source, self.mono).exec()
+
+    def save_generated_ino(self):
+        cell = self.current_cell()
+        if cell is None:
+            return
+        source = self.generate(cell)
+        if source is None:
+            return
+        raw_title = cell.title_edit.text().strip()
+        stem = "".join(ch if (ch.isalnum() or ch in "-_") else "_" for ch in raw_title).strip("_")
+        if not stem:
+            stem = self.path.stem if self.path else f"cell_{self.notebook.code_cells().index(cell) + 1}"
+        start_dir = str(self.path.parent if self.path else Path.home())
+        suggested = str(Path(start_dir) / f"{stem}.ino")
+        out_str, _ = QFileDialog.getSaveFileName(
+            self, "Save Generated Sketch", suggested, "Arduino Sketch (*.ino);;All Files (*)"
+        )
+        if not out_str:
+            return
+        out_path = Path(out_str)
+        if out_path.suffix.lower() != ".ino":
+            out_path = out_path.with_suffix(".ino")
+        try:
+            out_path.write_text(source, encoding="utf-8")
+        except OSError as e:
+            QMessageBox.critical(self, "Save Failed", f"Could not write {out_path}:\n\n{e}")
+            return
+        self.log(f"Saved generated sketch: {out_path}")
+        log_event("USAGE", f"Saved generated sketch: {out_path.name}")
 
     def compile_cell(self, cell):
         if self.proc is not None:
@@ -1312,9 +1478,10 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         self.disconnect_serial()
-        if self.install_worker is not None and self.install_worker.isRunning():
-            self.install_worker.cancel()          # stop cleanly; a half-done install is resumable
-            self.install_worker.wait(5000)
+        for w in (self.install_worker, self.cli_worker):
+            if w is not None and w.isRunning():
+                w.cancel()          # stop cleanly; a half-done install is resumable
+                w.wait(5000)
         # Only the generated sketch is disposable; cores, libraries and downloads are kept.
         shutil.rmtree(self.platforms.sketch_dir(), ignore_errors=True)
         log_event("USAGE", "Application closed")

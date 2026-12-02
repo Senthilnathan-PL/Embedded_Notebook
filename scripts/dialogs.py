@@ -488,6 +488,8 @@ class LibraryWorker(QThread):
 
 
 class PackageTaskPanel(QWidget):
+    log_line = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.setObjectName("packageTaskPanel")
@@ -518,11 +520,13 @@ class PackageTaskPanel(QWidget):
         self.current_file.setText("File: waiting for package manager...")
         self.progress.setRange(0, 0)
         self.output.clear()
+        self.log_line.emit(f"\n[Package Manager] {title}")
 
     def append(self, line):
         if not line:
             return
         self.output.appendPlainText(line)
+        self.log_line.emit(line)
         percent = re.search(r"\b(\d{1,3})%", line)
         if percent:
             self.progress.setRange(0, 100)
@@ -538,10 +542,12 @@ class PackageTaskPanel(QWidget):
         if error:
             self.status.setText("Operation failed")
             self.output.appendPlainText(error)
+            self.log_line.emit(f"[Package Manager] Operation failed: {error}")
             self.progress.setRange(0, 1)
             self.progress.setValue(0)
         else:
             self.status.setText("Operation complete")
+            self.log_line.emit("[Package Manager] Operation complete")
             self.progress.setRange(0, 1)
             self.progress.setValue(1)
 
