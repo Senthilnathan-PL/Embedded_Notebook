@@ -1,306 +1,118 @@
 # Embedded Notebook
 
-**Embedded Notebook** is a modern, modular desktop notebook environment designed for programming microcontrollers using Arduino-style C/C++. Instead of struggling with large, monolithic `.ino` files, you can break firmware into logical cells, declare dependencies between them, compile and upload directly to microcontrollers, and monitor serial output in real time.
+**Embedded Notebook** is a cross-platform desktop notebook environment for programming microcontrollers (ESP8266, ESP32, Arduino, RP2040) using Arduino-style C/C++. Break firmware into modular cells, link dependencies between them, compile and upload directly to your board, and monitor serial output in real time.
 
----
-
-## Key Highlights
-
-- **Interactive Cell Architecture**: Organize code into discrete setup, utility, and execution cells.
-- **Cell Dependencies**: Link cells together (e.g., `1, 2` or `PinConfig, SensorDrivers`) to assemble complete sketches on demand.
-- **Isolated MCU Toolchain**: Bundles an embedded `arduino-cli` with core platforms and libraries kept entirely within `.embedded/` — leaving your system clean.
-- **Native & Jupyter Formats**: Seamless support for `.icpnb` notebooks and standard Jupyter `.ipynb` documents.
-- **Rich Media Documentation**: Markdown cells support live text, syntax blocks, images, videos, and animated GIFs (e.g., wiring diagrams and animated lab previews).
-- **Built-in Managers**: Search and install official or third-party board packages (NodeMCU/ESP8266, ESP32, AVR, RP2040, etc.) and libraries directly from the UI.
-- **Interactive Examples**: Open board core examples and library examples from `File → Examples`, appending them cleanly as individual cells.
+> **Developers & Contributors:** See [ADVANCED_README.md](ADVANCED_README.md) for the full Python architecture, module breakdown, and automated test suite.
 
 ---
 
 ## System Requirements
 
-### Hardware
-- Any supported development board:
-  - **ESP8266**: NodeMCU 0.9, NodeMCU 1.0, Wemos D1 Mini, etc.
-  - **ESP32**: ESP32 Dev Module, ESP32-C3, ESP32-S3, etc.
-  - **Arduino**: Arduino Uno, Arduino Nano, Mega 2560, etc.
-  - **RP2040**: Raspberry Pi Pico, Pico W, etc.
-- A **micro-USB / USB-C data cable** (ensure the cable supports data lines, not charging-only).
-
-### Software
-- **Python 3.10+** installed and available on your system `PATH`.
-- Linux: `bash`, `python3-venv` (if not pre-installed on Debian/Ubuntu: `sudo apt install python3-venv`).
-- Windows: Windows 10/11 with PowerShell enabled.
+- **Python 3.10+** installed on your system.
+- **Supported Boards**: ESP8266 (NodeMCU), ESP32, Arduino AVR (Uno/Nano/Mega), RP2040 (Raspberry Pi Pico), or any board with an Arduino core index URL.
+- **USB Data Cable**: Ensure your USB cable supports data transfer (not charging-only).
+- **OS Notes**:
+  - **Linux**: `bash`, `python3-venv` (`sudo apt install python3 python3-venv` on Debian/Ubuntu).
+  - **Windows**: Windows 10/11 with PowerShell enabled.
+  - **macOS**: macOS 11+ (Apple Silicon Macs need Rosetta 2 for `x86_64` board toolchains like ESP8266).
 
 ---
 
 ## Installation & Setup
 
-Embedded Notebook sets up an isolated virtual environment (`.venv`), installs all dependencies, and creates a ready-to-use application launcher for your OS.
+### Linux
+1. Run the installer in the project directory:
+   ```bash
+   bash Linux/install.sh
+   ```
+2. Launch **Embedded Notebook** from your system application drawer (or run `bash Linux/run.sh`).
+   A console terminal opens alongside the app to stream live usage and build logs.
+
+### Windows
+1. Double-click **`Windows\install.bat`** (or run it from Command Prompt).
+2. Launch **Embedded Notebook** from the **Desktop shortcut** (or `Windows\run.bat`).
+   A console window opens alongside the app to stream live usage and build logs.
+
+### macOS
+1. Run the installer in the project directory:
+   ```bash
+   bash Mac/install.sh
+   ```
+   This sets up `.venv`, creates `~/Applications/Embedded Notebook.app` (for Launchpad/Spotlight), adds a shortcut on your Desktop, and installs Rosetta 2 on Apple Silicon if needed.
+2. Launch **Embedded Notebook** from **Desktop**, **Launchpad/Spotlight**, or `bash Mac/run.sh`.
+   A **Terminal** window opens automatically to stream live usage and build logs.
 
 ---
 
-### Linux Setup
+## Quick Start
 
-The Linux installer creates the virtual environment, installs dependencies, and registers **Embedded Notebook** directly into your system's application drawer with its custom icon.
-
-#### 1. Prerequisites
-Ensure Python 3 and the venv module are installed:
-```bash
-sudo apt update && sudo apt install python3 python3-venv
-```
-
-#### 2. Run the Installer
-In the project directory, run:
-```bash
-bash Linux/install.sh
-```
-
-#### What It Does:
-- **`.venv/`**: Creates an isolated virtual environment and installs dependencies from `requirements.txt`.
-- **App Drawer Entry**: Generates `~/.local/share/applications/embedded-notebook.desktop` linked to the application icon.
-
-#### 3. How to Launch
-- **From Application Drawer**: Open your system app launcher (Super / Windows key), search for **Embedded Notebook**, and click to launch.
-- **From Terminal**:
-  ```bash
-  .venv/bin/python embedded_notebook2.py
-  ```
+1. **Install a Board Core**: Open **Tools → Boards Manager**, search for your board family (`esp8266`, `esp32`, `avr`), and click **Install**.
+2. **Select Board & Port**: Plug in your board via USB, click **Refresh** in the toolbar, and choose your **Board** and **Port**.
+3. **Verify & Upload**:
+   - Click **Verify** (`Ctrl+R`) to compile the selected cell and its dependencies.
+   - Click **Upload** (`Ctrl+U`) to compile and flash to the board.
+4. **Serial Monitor**: Open **Tools → Serial Monitor** (`Ctrl+Shift+M`), pick the baud rate (e.g. `115200`), and click **Connect**.
+5. **Examples & Visualizations**:
+   - Open **File → Examples** for built-in lessons, board examples, and library examples.
+   - Click the **Visualize** button (`Ctrl+Shift+V`) to open interactive HTML visualizations from `Visualize/` in your browser.
 
 ---
 
-### Windows Setup
+## Essential Shortcuts
 
-The Windows installer sets up the virtual environment, installs dependencies, and creates a desktop shortcut linked to the application icon.
-
-#### 1. Run the Installer
-In File Explorer, double-click **`Windows\install.bat`** (or execute it from Command Prompt / PowerShell).
-
-#### What It Does:
-- **`.venv\`**: Creates an isolated virtual environment and installs dependencies from `requirements.txt`.
-- **Desktop Shortcut**: Generates an **Embedded Notebook** shortcut on your Desktop (`Embedded Notebook.lnk`) styled with `embeddednotebook.ico`.
-
-#### 2. How to Launch
-- **From Desktop**: Double-click the **Embedded Notebook** desktop shortcut.
-- **From Batch Launcher**: Double-click `Windows\run.bat` in the project folder.
-
----
-
-## Step-by-Step Beginner Guide
-
-### Step 1: Install Your Board Core
-1. Launch Embedded Notebook.
-2. In the menu bar, open **Tools → Boards Manager**.
-3. Under the **Search** tab, locate your board package:
-   - For NodeMCU / ESP8266: search `esp8266` and click **Install**.
-   - For ESP32: search `esp32` and click **Install**.
-   - For Arduino Uno / Nano: search `avr` (Arduino AVR Boards) and click **Install**.
-   *(For custom cores such as Raspberry Pi Pico, switch to the **Package URLs** tab, paste the board index JSON URL, and search for the package).*
-4. When installation finishes, close the dialog.
-
-### Step 2: Connect Hardware & Select Board / Port
-1. Plug your microcontroller into your computer via USB.
-2. In the top toolbar:
-   - Select your board model from the **Board** dropdown (e.g., `NodeMCU 0.9 (ESP-12 Module)`).
-   - Select the detected serial port from the **Port** dropdown (e.g., `/dev/ttyUSB0` on Linux or `COM3` on Windows).
-   - Click the **Refresh** button if your device was plugged in after opening the app.
-
-### Step 3: Explore Built-in Lessons
-1. Open **File → Examples → Notebook Examples → lesson1_blink_to_button**.
-2. This lesson demonstrates transitioning from a basic LED blink sketch to an interactive debounced button state machine across multiple cells.
-
-### Step 4: Verify & Upload
-1. Click on the code cell you want to run.
-2. Click the **Verify** checkmark button (or `Ctrl+R`) to compile the sketch and verify syntax.
-3. Click the **Upload** arrow button (or `Ctrl+U`) to compile and flash the sketch to your board.
-4. If the Serial Monitor is open, it will automatically pause for flashing and reconnect once upload completes.
-
-### Step 5: Serial Communication
-1. Open **Tools → Serial Monitor** (or press `Ctrl+Shift+M`).
-2. Select the appropriate baud rate (e.g., `115200` or `9600`) and click **Connect**.
-3. View real-time timestamped serial logs and send commands to your board.
-
----
-
-## How Cell Dependencies Work
-
-When you upload or verify a specific cell, Embedded Notebook inspects its **Dependencies** input line and recursively merges all prerequisites into a standard Arduino sketch:
-
-```text
-┌───────────────────────────────────────────────┐
-│ Cell 1: Pin Definitions & Variables           │
-│ const int LED_PIN = 2;                        │
-└───────────────────────┬───────────────────────┘
-                        │ (Depends on: 1)
-┌───────────────────────▼───────────────────────┐
-│ Cell 2: Helper Functions                      │
-│ void blinkRate(int ms) { ... }                │
-└───────────────────────┬───────────────────────┘
-                        │ (Depends on: 1, 2)
-┌───────────────────────▼───────────────────────┐
-│ Cell 3: Main Execution Loop                   │
-│ void setup() { pinMode(LED_PIN, OUTPUT); }    │
-│ void loop()  { blinkRate(200); }              │
-└───────────────────────────────────────────────┘
-```
-
-1. **Include Statements (`#include`)**: Aggregated at the top of the generated sketch without duplicates.
-2. **Global Declarations & Functions**: Preserved in dependency order.
-3. **Setup Logic (`setup()`)**: All `setup()` blocks from ancestor cells and the active cell run sequentially in dependency order.
-4. **Loop Logic (`loop()`)**: The `loop()` from the targeted cell forms the active running loop on the microcontroller.
-5. Use **Sketch → Show Generated Code (`Ctrl+Shift+G`)** anytime to view the complete assembled `.ino` file before flashing.
-
----
-
-## Editor Features & Shortcuts
-
-The built-in C++ editor provides IDE-grade productivity features:
-
-- **Smart Indentation**: Automatically matches indentation depth on Enter; hitting Enter between brackets `{}` or `()` inserts an indented middle line.
-- **Bracket & Quote Completion**: Typing `(`, `[`, `{`, `"`, or `'` inserts the matching pair with cursor centered; typing the closing character skips over it cleanly.
-- **Contextual Commenting (`Ctrl+/`)**: 
-  - On a single line: comments/uncomments starting from the current cursor position.
-  - Across multiple lines: comments/uncomments beginning from the first selected character.
-- **Live Bracket Matching**: Highlights matching enclosing bracket pairs under the caret.
-- **Indentation Guides**: High-contrast visual indent guides assist in reading nested blocks.
-
-| Shortcut | Description |
+| Shortcut | Action |
 | :--- | :--- |
-| `Ctrl+R` | Verify / compile the currently selected cell |
-| `Ctrl+U` | Compile and upload sketch to the selected board |
-| `Ctrl+Shift+G` | View the combined generated Arduino sketch |
-| `Ctrl+Shift+M` | Toggle the bottom Serial Monitor panel |
-| `Ctrl+/` | Toggle comment / uncomment for selection or line |
-| `Ctrl+F` / `Ctrl+H` | Search / Replace text across all notebook cells |
-| `F3` / `Shift+F3` | Navigate next / previous search match |
-| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Increase / Decrease / Reset editor font size |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo edits |
+| `Ctrl+R` | Verify / compile selected cell |
+| `Ctrl+U` | Compile and upload to board |
+| `Ctrl+Shift+G` | Show generated `.ino` sketch |
+| `Ctrl+Shift+M` | Toggle Serial Monitor |
+| `Ctrl+Shift+V` | Open HTML visualization |
+| `Ctrl+/` | Toggle comment / uncomment |
+| `Ctrl+F` / `Ctrl+H` | Find / Replace across cells |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Increase / Decrease / Reset code font size |
 | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` | New / Open / Save notebook |
-| `Ctrl+Shift+S` | Save As (`.icpnb` or `.ipynb`) |
 
 ---
 
-## Adding Libraries & Custom Boards
+## Common Errors & Solutions
 
-### Installing Libraries
-1. Open **Tools → Library Manager**.
-2. Search for the library name (e.g. `ArduinoJson`, `Adafruit SSD1306`, `Servo`).
-3. Select your desired version from the dropdown and click **Install**.
-4. Include the library in your cell with `#include <LibraryName.h>`.
-5. Browse example sketches bundled with the library under **File → Examples → Installed Libraries Examples**.
+### All Platforms
 
-### Adding Custom Board URLs
-1. Open **Tools → Boards Manager → Package URLs**.
-2. Enter the board index URL (e.g. Raspberry Pi Pico: `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json`).
-3. Click **Add URL**.
-4. Switch to the **Search** tab and install the newly available platform core.
+| Error / Symptom | Possible Cause & Solution |
+| :--- | :--- |
+| **No port appears in Port dropdown** | You may be using a charge-only USB cable. Switch to a **data-capable USB cable**, try another USB port, install the board's USB-UART driver (CH340, CP2102, or FTDI), and click **Refresh**. |
+| **`Platform not ready` / `arduino-cli missing`** | Open **Tools → Boards Manager** and install the core package for your selected board. Make sure the board selected in the toolbar matches your hardware. |
+| **Broken or incomplete toolchain** | Close the app, delete the `.embedded/` folder inside the project directory, and reopen Embedded Notebook to re-initialize cleanly. |
 
----
+### Linux
 
-## Project Structure Overview
+| Error / Symptom | Possible Cause & Solution |
+| :--- | :--- |
+| **`Permission denied` on `/dev/ttyUSB0` or `/dev/ttyACM0`** | Add your user to the serial group and log out/in:<br>`sudo usermod -aG dialout $USER` *(or `uucp` on Arch Linux)*. |
+| **`ensurepip` / `python3-venv` error during install** | Install the venv package: `sudo apt update && sudo apt install python3-venv`. |
+| **App does not appear in application drawer** | Re-run `bash Linux/install.sh` and log out/in if your desktop environment caches `.desktop` entries. |
 
-```text
-Embedded_Notebook/
-├── Linux/               # Linux launcher, desktop installer, and uninstaller
-├── Windows/             # Windows batch launcher, shortcut generator, and uninstaller
-├── scripts/             # Core Python modules
-│   ├── main.py          # Application bootstrap
-│   ├── main_window.py   # Primary IDE window, menus, toolbar, compiler & serial pipeline
-│   ├── cells.py         # Code, markdown, and notebook container widgets
-│   ├── editor.py        # C++ editor, syntax highlighter, guides, auto-close & comments
-│   ├── dialogs.py       # Boards Manager, Library Manager, Find/Replace, and Tools
-│   ├── media.py         # Video and animated GIF player engine
-│   ├── toolchain.py     # Local Arduino CLI, platform and package manager backend
-│   ├── sketch_builder.py# Dependency graph resolution and C++ sketch assembly
-│   ├── notebook_format.py# .icpnb and .ipynb serialization
-│   └── theme.py         # Auto/Light/Dark themes and vector icons
-├── Example Notebooks/   # Hands-on lessons, lab exercises, and sample notebooks
-├── Test_scripts/        # Complete automated test suite (CLI, GUI, Media)
-├── requirements.txt     # Python dependencies (PySide6, pyserial)
-└── .embedded/           # Self-contained local toolchain folder (auto-generated)
-```
+### Windows
 
----
+| Error / Symptom | Possible Cause & Solution |
+| :--- | :--- |
+| **`bits/c++config.h: No such file or directory`** or **`cpp_bits.h: No such file`** | Windows' 260-character `MAX_PATH` limit blocked ESP8266/ESP32 GCC headers. Embedded Notebook now routes toolchain paths through a short directory junction automatically. If your core was installed *before* this fix, remove and reinstall it in **Tools → Boards Manager** (or move the project to a shorter path like `C:\Embedded_Notebook`). |
+| **Desktop shortcut or `.bat` blocked by SmartScreen / PowerShell policy** | Right-click the `.bat` file → **Properties** → check **Unblock**, or click **More info → Run anyway**. |
 
-## Troubleshooting
+### macOS
 
-### Board Not Detected on USB
-- Ensure your cable supports **data transfer** (try another USB port or cable).
-- Ensure required USB-UART bridge drivers are installed (CH340, CP2102, FTDI, or CDC ACM).
-- On Linux, verify your user account has dialout permissions:
-  ```bash
-  sudo usermod -aG dialout $USER
-  ```
-  *(Log out and log back in for changes to take effect).*
-
-### Compilation Errors ("Platform not ready")
-- Open **Tools → Boards Manager** and confirm the core for your selected board is installed.
-- Ensure the board selected in the toolbar matches your physical board.
-
-### Resetting the Local Toolchain
-- All MCU tools, cores, and builds reside in `.embedded/`. To perform a clean reset, delete the `.embedded/` folder; Embedded Notebook will re-prompt to initialize on next launch.
+| Error / Symptom | Possible Cause & Solution |
+| :--- | :--- |
+| **`bad CPU type in executable`** when compiling on Apple Silicon (M1/M2/M3/M4) | Many Arduino cores (like `esp8266` 3.1.2) ship `x86_64` compiler binaries. Install Rosetta 2:<br>`softwareupdate --install-rosetta --agree-to-license`<br>*(Bundled `python3` tools are wrapped to run natively automatically).* |
+| **`"Embedded Notebook.app"` cannot be opened (unidentified developer)** | Right-click `Embedded Notebook.app` → **Open**, or run:<br>`xattr -dr com.apple.quarantine ~/Applications/"Embedded Notebook.app"` |
+| **Serial port missing (`/dev/cu.usbserial-*`)** | Install the macOS CH340 or CP2102 USB-to-Serial driver if your board uses a third-party UART chip. |
 
 ---
 
 ## Uninstallation
 
-If you ever wish to completely remove Embedded Notebook, automated uninstallation scripts are provided for both operating systems.
+Each platform includes an uninstaller that removes the virtual environment, `.embedded/` toolchains, desktop shortcuts, and saved user preferences:
 
-> [!WARNING]
-> The uninstallation scripts are designed for a **full and clean removal**. They will prompt for confirmation before proceeding unless run with a force flag (`-y` or `--force`).
-
-### Linux Uninstallation
-
-Run the uninstaller script from your terminal:
-```bash
-bash Linux/uninstall.sh
-```
-*(To skip the interactive confirmation prompt, run: `bash Linux/uninstall.sh --yes`)*
-
-#### What `Linux/uninstall.sh` Removes:
-1. **Desktop Launcher Entry**:
-   - Removes `~/.local/share/applications/embedded-notebook.desktop` (and `$XDG_DATA_HOME` equivalents).
-   - Runs `update-desktop-database` to immediately unregister the app from your system application drawer / search menu.
-2. **User Preferences & State**:
-   - Removes `~/.config/EmbeddedNotebook/` (saved window sizes, themes, and manager caches).
-3. **Local Virtual Environment & Toolchains**:
-   - Completely removes the isolated `.venv/` virtual environment and `.embedded/` folder (including downloaded Arduino cores, toolchain binaries, and build artifacts).
-4. **Project Directory**:
-   - Safely removes the project directory, leaving your host system completely clean.
-
----
-
-### Windows Uninstallation
-
-Run the uninstaller script by double-clicking **`Windows\uninstall.bat`** or executing it from Command Prompt / PowerShell:
-```cmd
-Windows\uninstall.bat
-```
-*(To skip the interactive confirmation prompt, pass: `Windows\uninstall.bat /y`)*
-
-#### What `Windows\uninstall.bat` Removes:
-1. **Desktop Shortcuts & Cleaners**:
-   - Removes `%USERPROFILE%\Desktop\Embedded Notebook.lnk`.
-   - Cleans any legacy desktop launcher files or folders (e.g. `Embedded Notebook.bat` or temporary Desktop folders).
-2. **User Preferences & Settings**:
-   - Removes `%APPDATA%\EmbeddedNotebook` (all user theme preferences, recent board selections, and manager caches).
-3. **Local Virtual Environment & Toolchains**:
-   - Deletes `.venv\` and the `.embedded\` local toolchain folder.
-4. **Project Files**:
-   - Safely switches out of the directory and removes all project files in the background.
-
----
-
-## Testing
-
-Run the automated test suite locally to verify toolchain integrity, GUI actions, and media engines:
-
-```bash
-# Toolchain & CLI backend (58 tests)
-.venv/bin/python Test_scripts/test_toolchain.py
-
-# Media & GIF cell rendering (9 tests)
-QT_QPA_PLATFORM=offscreen .venv/bin/python Test_scripts/test_media_cells.py
-
-# GUI, hotkeys, board manager & examples (81 tests)
-QT_QPA_PLATFORM=offscreen .venv/bin/python Test_scripts/test_toolchain_gui.py
-```
+- **Linux**: `bash Linux/uninstall.sh` *(add `--yes` to skip confirmation)*
+- **Windows**: `Windows\uninstall.bat` *(add `/y` to skip confirmation)*
+- **macOS**: `bash Mac/uninstall.sh` *(add `--yes` to skip confirmation)*
